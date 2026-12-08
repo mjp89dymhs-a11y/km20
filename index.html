@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#070b18">
+<title>Космический уклон</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#070b18;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;touch-action:none}
+#game{display:block;width:100vw;height:100dvh;background:radial-gradient(ellipse at 50% 20%,#17264a 0%,#090f24 45%,#050813 100%)}
+#hud{position:fixed;top:max(12px,env(safe-area-inset-top));left:0;right:0;display:flex;justify-content:space-between;padding:0 18px;font-weight:700;font-size:16px;pointer-events:none;text-shadow:0 2px 8px #000}
+#overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:#03071399}
+.panel{width:min(420px,100%);padding:26px 22px;border:1px solid #7188c455;border-radius:22px;background:linear-gradient(160deg,#17264aee,#0a1024f5);text-align:center;box-shadow:0 20px 70px #0009}
+h1{font-size:29px;margin:0 0 10px}p{line-height:1.5;color:#c5d0ed;margin:10px 0 20px}
+button{border:0;border-radius:14px;padding:14px 22px;background:#72a7ff;color:#061126;font-size:17px;font-weight:800;width:100%}
+.small{font-size:13px;color:#93a5cf;margin-top:14px}
+#hint{position:fixed;bottom:max(18px,env(safe-area-inset-bottom));left:0;right:0;text-align:center;color:#b9c8ebaa;font-size:13px;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud"><span id="score">Очки: 0</span><span id="best">Рекорд: 0</span></div>
+<div id="overlay">
+  <div class="panel">
+    <h1 id="heading">Космический уклон</h1>
+    <p id="description">Управляй кораблём пальцем: двигай его влево и вправо, чтобы уклоняться от астероидов. Чем дольше продержишься, тем быстрее они летят.</p>
+    <button id="start">Начать игру</button>
+    <div class="small">Нажми и удерживай палец на экране, чтобы перемещать корабль.</div>
+  </div>
+</div>
+<div id="hint">Перемещай корабль пальцем</div>
+<script>
+(() => {
+ const canvas=document.getElementById('game'), ctx=canvas.getContext('2d');
+ const scoreEl=document.getElementById('score'), bestEl=document.getElementById('best');
+ const overlay=document.getElementById('overlay'), heading=document.getElementById('heading'), desc=document.getElementById('description'), startBtn=document.getElementById('start');
+ let w=0,h=0,dpr=1, playing=false, score=0, best=Number(localStorage.getItem('spaceBest')||0);
+ let ship={x:0,y:0,r:17}, rocks=[], stars=[], last=0, spawn=0, pointerDown=false, targetX=null;
+ bestEl.textContent='Рекорд: '+best;
+ function resize(){
+   dpr=Math.min(devicePixelRatio||1,2); w=innerWidth; h=innerHeight;
+   canvas.width=Math.floor(w*dpr); canvas.height=Math.floor(h*dpr);
+   canvas.style.width=w+'px'; canvas.style.height=h+'px'; ctx.setTransform(dpr,0,0,dpr,0,0);
+   ship.y=h*.82; if(!ship.x) ship.x=w/2;
+   stars=Array.from({length:Math.max(45,Math.floor(w*h/9000))},()=>({x:Math.random()*w,y:Math.random()*h,s:.5+Math.random()*1.8,v:15+Math.random()*45}));
+ }
+ addEventListener('resize',resize); resize();
+ function drawShip(){
+   ctx.save();ctx.translate(ship.x,ship.y);
+   ctx.shadowColor='#69b7ff';ctx.shadowBlur=18;
+   ctx.fillStyle='#8fd5ff';ctx.beginPath();ctx.moveTo(0,-21);ctx.lineTo(15,17);ctx.lineTo(0,10);ctx.lineTo(-15,17);ctx.closePath();ctx.fill();
+   ctx.shadowBlur=0;ctx.fillStyle='#244b9a';ctx.beginPath();ctx.ellipse(0,-3,5,8,0,0,Math.PI*2);ctx.fill();
+   ctx.fillStyle='#ffb45c';ctx.beginPath();ctx.moveTo(-5,15);ctx.lineTo(0,26+Math.random()*7);ctx.lineTo(5,15);ctx.fill();
+   ctx.restore();
+ }
+ function drawRock(r){
+   ctx.save();ctx.translate(r.x,r.y);ctx.rotate(r.rot);
+   ctx.fillStyle='#929bb0';ctx.strokeStyle='#d5def0';ctx.lineWidth=2;
+   ctx.beginPath();r.points.forEach((p,i)=>{const a=i/r.points.length*Math.PI*2;const x=Math.cos(a)*r.r*p,y=Math.sin(a)*r.r*p;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.closePath();ctx.fill();ctx.stroke();
+   ctx.fillStyle='#69758e';ctx.beginPath();ctx.arc(-r.r*.25,-r.r*.15,r.r*.18,0,Math.PI*2);ctx.fill();
+   ctx.restore();
+ }
+ function newRock(){
+   const r=15+Math.random()*19,n=7;
+   rocks.push({x:Math.random()*(w-2*r)+r,y:-r-5,r,vy:145+Math.random()*65+score*1.7,rot:Math.random()*6,spin:(Math.random()-.5)*2,points:Array.from({length:n},()=>.78+Math.random()*.38)});
+ }
+ function reset(){score=0;rocks=[];spawn=0;ship.x=w/2;ship.y=h*.82;targetX=null;scoreEl.textContent='Очки: 0';}
+ function endGame(){
+   playing=false;
+   if(score>best){best=score;localStorage.setItem('spaceBest',best);bestEl.textContent='Рекорд: '+best;}
+   heading.textContent='Игра окончена';
+   desc.textContent='Твой результат: '+score+'. Попробуешь побить рекорд?';
+   startBtn.textContent='Играть ещё';
+   overlay.style.display='flex';
+ }
+ function frame(t){
+   const dt=Math.min((t-last)/1000||0,.035);last=t;
+   ctx.clearRect(0,0,w,h);
+   for(const s of stars){s.y+=s.v*dt;if(s.y>h){s.y=0;s.x=Math.random()*w;}ctx.globalAlpha=.35+s.s*.25;ctx.fillStyle='#dce8ff';ctx.fillRect(s.x,s.y,s.s,s.s);}
+   ctx.globalAlpha=1;
+   if(playing){
+     if(targetX!==null)ship.x+=(targetX-ship.x)*Math.min(1,dt*14);
+     ship.x=Math.max(22,Math.min(w-22,ship.x));
+     spawn+=dt;const interval=Math.max(.34,.95-score*.004);
+     if(spawn>interval){spawn=0;newRock();}
+     for(const r of rocks){r.y+=r.vy*dt;r.rot+=r.spin*dt;drawRock(r);}
+     rocks=rocks.filter(r=>r.y<h+r.r);
+     score+=dt*10;scoreEl.textContent='Очки: '+Math.floor(score);
+     for(const r of rocks){const dx=r.x-ship.x,dy=r.y-ship.y;if(Math.hypot(dx,dy)<r.r+ship.r*.65){endGame();break;}}
+     drawShip();
+   } else {drawShip(); for(const r of rocks)drawRock(r);}
+   requestAnimationFrame(frame);
+ }
+ requestAnimationFrame(frame);
+ startBtn.addEventListener('click',()=>{reset();playing=true;overlay.style.display='none';last=performance.now();});
+ function move(e){const rect=canvas.getBoundingClientRect();targetX=e.clientX-rect.left;}
+ canvas.addEventListener('pointerdown',e=>{pointerDown=true;targetX=e.clientX;});
+ canvas.addEventListener('pointermove',e=>{if(pointerDown)move(e);});
+ addEventListener('pointerup',()=>pointerDown=false);
+ addEventListener('pointercancel',()=>pointerDown=false);
+})();
+</script>
+</body>
+</html>
